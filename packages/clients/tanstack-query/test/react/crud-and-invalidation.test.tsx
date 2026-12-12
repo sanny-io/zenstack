@@ -249,7 +249,7 @@ describe('CRUD and invalidation', () => {
             wrapper,
         });
 
-        act(() => mutationResult.current.mutate({ by: ['email'], data: [{ email: 'foo' }, { email: 'bar' }] }));
+        act(() => mutationResult.current.mutate({ by: 'email', data: [{ email: 'foo' }, { email: 'bar' }] }));
 
         await waitFor(() => {
             const cacheData = queryClient.getQueryData(getQueryKey('User', 'findMany', undefined));

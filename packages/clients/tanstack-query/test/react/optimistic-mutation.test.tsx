@@ -790,7 +790,7 @@ describe('Optimistic mutation', () => {
 
         act(() =>
             mutationResult.current.mutate({
-                by: ['email'],
+                by: 'email',
                 data: [
                     { email: 'a@test.com', name: 'Alicia' },
                     { email: 'b@test.com', name: 'Bob' },
