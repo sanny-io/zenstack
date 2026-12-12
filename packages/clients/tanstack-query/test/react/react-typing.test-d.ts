@@ -88,6 +88,19 @@ describe('React client typing test', () => {
             .then((d) => check(d[0]?.name));
 
         client.user
+            .useUpsertMany()
+            .mutateAsync({
+                by: ['email'],
+                data: [{ email: 'test@example.com', name: 'Test' }],
+                update: { name: true },
+            })
+            .then((d) => d.count);
+        // @ts-expect-error not a unique field
+        client.user.useUpsertMany().mutate({ by: ['name'], data: [{ email: 'test@example.com' }] });
+        // @ts-expect-error unknown update field
+        client.user.useUpsertMany().mutate({ by: ['email'], data: [{ email: 'a' }], update: { foo: true } });
+
+        client.user
             .useCreateManyAndReturn()
             .mutateAsync({
                 data: [{ email: 'test@example.com' }],
