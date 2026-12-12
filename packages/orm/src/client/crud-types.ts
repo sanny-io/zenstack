@@ -3,6 +3,7 @@ import type {
     FieldDef,
     FieldHasDefault,
     FieldIsArray,
+    FieldIsComputed,
     FieldIsDelegateDiscriminator,
     FieldIsRelation,
     FieldType,
@@ -1739,6 +1740,13 @@ export type CreateManyAndReturnArgs<
     SelectIncludeOmit<Schema, Model, false, Options, false, ExtResult> &
     ExtractExtQueryArgs<ExtQueryArgs, 'createManyAndReturn'>;
 
+export type UpsertManyArgs<
+    Schema extends SchemaDef,
+    Model extends GetModels<Schema>,
+    _Options extends QueryOptions<Schema> = QueryOptions<Schema>,
+    ExtQueryArgs extends ExtQueryArgsBase = {},
+> = UpsertManyInput<Schema, Model> & ExtractExtQueryArgs<ExtQueryArgs, 'upsertMany'>;
+
 type OptionalWrap<Schema extends SchemaDef, Model extends GetModels<Schema>, T extends object> = Optional<
     T,
     keyof T & OptionalFieldsForCreate<Schema, Model>
@@ -1937,6 +1945,60 @@ export type CreateManyInput<
      * Specifies whether to skip creating records that would violate unique constraints.
      */
     skipDuplicates?: boolean;
+};
+
+/**
+ * All orderings of the members of a string union, as tuples.
+ */
+type Permutations<U extends string, All extends string = U> = [U] extends [never]
+    ? []
+    : U extends any
+      ? [U, ...Permutations<Exclude<All, U>, Exclude<All, U>>]
+      : never;
+
+/**
+ * The fields of a unique constraint (id or `@unique`/`@@unique`/`@@id`) of a model, as a tuple. For a
+ * compound constraint, the fields can be given in any order.
+ */
+export type UpsertManyConflictTarget<Schema extends SchemaDef, Model extends GetModels<Schema>> = {
+    [Key in Extract<keyof GetModel<Schema, Model>['uniqueFields'], string>]: GetModel<
+        Schema,
+        Model
+    >['uniqueFields'][Key] extends Pick<FieldDef, 'type'>
+        ? // single-field unique
+          readonly [Key]
+        : // multi-field unique
+          Readonly<Permutations<Extract<keyof GetModel<Schema, Model>['uniqueFields'][Key], string>>>;
+}[Extract<keyof GetModel<Schema, Model>['uniqueFields'], string>];
+
+/**
+ * The fields of a model that an `upsertMany` can overwrite when a row conflicts.
+ */
+export type UpsertManyUpdateInput<Schema extends SchemaDef, Model extends GetModels<Schema>> = {
+    [Key in NonRelationFields<Schema, Model> as FieldIsComputed<Schema, Model, Key> extends true
+        ? never
+        : FieldIsDelegateDiscriminator<Schema, Model, Key> extends true
+          ? never
+          : Key]?: boolean;
+};
+
+export type UpsertManyInput<Schema extends SchemaDef, Model extends GetModels<Schema>> = {
+    /**
+     * The fields of a unique constraint used to detect existing rows (the conflict target).
+     */
+    by: UpsertManyConflictTarget<Schema, Model>;
+
+    /**
+     * The rows to insert.
+     */
+    data: CreateManyInput<Schema, Model>['data'];
+
+    /**
+     * The fields to overwrite with the incoming values when a row with the same `by` fields already exists.
+     * Defaults to all fields given in `data` except the `by` fields. When no field is selected, existing rows
+     * are left untouched.
+     */
+    update?: UpsertManyUpdateInput<Schema, Model>;
 };
 
 export type CreateInput<
@@ -2708,6 +2770,7 @@ export type CrudArgsMap<
     updateMany: UpdateManyArgs<Schema, Model, Options, ExtQueryArgs>;
     updateManyAndReturn: UpdateManyAndReturnArgs<Schema, Model, Options, ExtQueryArgs, ExtResult>;
     upsert: UpsertArgs<Schema, Model, Options, ExtQueryArgs, ExtResult>;
+    upsertMany: UpsertManyArgs<Schema, Model, Options, ExtQueryArgs>;
     delete: DeleteArgs<Schema, Model, Options, ExtQueryArgs, ExtResult>;
     deleteMany: DeleteManyArgs<Schema, Model, Options, ExtQueryArgs>;
     count: CountArgs<Schema, Model, Options, ExtQueryArgs>;
@@ -2750,6 +2813,7 @@ export type CrudReturnMap<
     updateMany: BatchResult;
     updateManyAndReturn: SimplifiedPlainResult<Schema, Model, Args, Options, ExtResult>[];
     upsert: SimplifiedPlainResult<Schema, Model, Args, Options, ExtResult>;
+    upsertMany: BatchResult;
     delete: SimplifiedPlainResult<Schema, Model, Args, Options, ExtResult>;
     deleteMany: BatchResult;
     count: CountResult<Schema, Model, Args>;

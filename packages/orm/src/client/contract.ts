@@ -835,6 +835,38 @@ type CommonModelOperations<
     ): ZenStackPromise<CrudReturnType<Schema, Model, 'upsert', T, Options, ExtResult>>;
 
     /**
+     * Inserts multiple entities in a single statement, and for rows that conflict with an existing
+     * entity on the given unique constraint, overwrites the selected fields of the existing entity instead.
+     * Only scalar fields are allowed.
+     *
+     * Translates to `INSERT ... ON CONFLICT (...) DO UPDATE SET ...` on PostgreSQL and SQLite, and to
+     * `INSERT ... ON DUPLICATE KEY UPDATE ...` on MySQL (where any unique constraint can trigger the update).
+     *
+     * @param args - upsertMany args
+     * @returns count of affected rows: `{ count: number }`. How inserted and updated rows are counted
+     * depends on the database: MySQL, for example, counts an updated row as two.
+     *
+     * @example
+     * ```ts
+     * await db.user.upsertMany({
+     *     // a unique constraint used to match existing rows
+     *     by: ['email'],
+     *     // rows to insert
+     *     data: [
+     *         { email: 'a@test.com', name: 'Alice', age: 30 },
+     *         { email: 'b@test.com', name: 'Bob', age: 25 },
+     *     ],
+     *     // fields to overwrite when a row already exists (defaults to all fields in
+     *     // `data` except the `by` fields)
+     *     update: { name: true, age: true },
+     * });
+     * ```
+     */
+    upsertMany<T extends CrudArgsType<Schema, Model, 'upsertMany', Options, ExtQueryArgs, ExtResult>>(
+        args: SelectSubset<T, CrudArgsType<Schema, Model, 'upsertMany', Options, ExtQueryArgs, ExtResult>, Options>,
+    ): ZenStackPromise<CrudReturnType<Schema, Model, 'upsertMany', T, Options, ExtResult>>;
+
+    /**
      * Deletes a uniquely identifiable entity.
      * @param args - delete args
      * @returns the deleted entity. Throws `NotFoundError` if the entity is not found.
@@ -982,7 +1014,7 @@ type CommonModelOperations<
     ): ZenStackPromise<CrudReturnType<Schema, Model, 'exists', T, Options, ExtResult>>;
 };
 
-export type OperationsRequiringCreate = 'create' | 'createMany' | 'createManyAndReturn' | 'upsert';
+export type OperationsRequiringCreate = 'create' | 'createMany' | 'createManyAndReturn' | 'upsert' | 'upsertMany';
 
 // See the note on `CommonModelOperations` - explicit variance annotations skip the expensive,
 // "unreliable" variance measurement of this recursive type.
