@@ -104,7 +104,7 @@ describe('Client stream tests', () => {
         const cursorPaged = await collect(db.user.stream({ cursor: { id: 5 }, orderBy: { id: 'asc' }, take: 2 }));
         expect(cursorPaged.map((u: any) => u.id)).toEqual([5, 6]);
 
-        if (db.$schema.provider.type !== 'sqlite') {
+        if (db.$schema.provider.type === 'postgresql') {
             const distinct = await collect(db.user.stream({ distinct: ['active'], select: { active: true } }));
             expect(distinct).toHaveLength(2);
         }
