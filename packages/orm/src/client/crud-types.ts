@@ -1948,28 +1948,13 @@ export type CreateManyInput<
 };
 
 /**
- * All orderings of the members of a string union, as tuples.
+ * The name of a unique constraint of a model (id, `@unique`, `@@unique` or `@@id`): the field name for a
+ * single-field constraint, or the compound name (e.g. `userId_spaceId`) for a multi-field one.
  */
-type Permutations<U extends string, All extends string = U> = [U] extends [never]
-    ? []
-    : U extends any
-      ? [U, ...Permutations<Exclude<All, U>, Exclude<All, U>>]
-      : never;
-
-/**
- * The fields of a unique constraint (id or `@unique`/`@@unique`/`@@id`) of a model, as a tuple. For a
- * compound constraint, the fields can be given in any order.
- */
-export type UpsertManyConflictTarget<Schema extends SchemaDef, Model extends GetModels<Schema>> = {
-    [Key in Extract<keyof GetModel<Schema, Model>['uniqueFields'], string>]: GetModel<
-        Schema,
-        Model
-    >['uniqueFields'][Key] extends Pick<FieldDef, 'type'>
-        ? // single-field unique
-          readonly [Key]
-        : // multi-field unique
-          Readonly<Permutations<Extract<keyof GetModel<Schema, Model>['uniqueFields'][Key], string>>>;
-}[Extract<keyof GetModel<Schema, Model>['uniqueFields'], string>];
+export type UpsertManyConflictTarget<Schema extends SchemaDef, Model extends GetModels<Schema>> = Extract<
+    keyof GetModel<Schema, Model>['uniqueFields'],
+    string
+>;
 
 /**
  * The fields of a model that an `upsertMany` can overwrite when a row conflicts.
@@ -1984,7 +1969,8 @@ export type UpsertManyUpdateInput<Schema extends SchemaDef, Model extends GetMod
 
 export type UpsertManyInput<Schema extends SchemaDef, Model extends GetModels<Schema>> = {
     /**
-     * The fields of a unique constraint used to detect existing rows (the conflict target).
+     * The unique constraint used to detect existing rows (the conflict target): a unique field's name, or the
+     * name of a compound unique constraint (e.g. `userId_spaceId`).
      */
     by: UpsertManyConflictTarget<Schema, Model>;
 
@@ -1995,8 +1981,8 @@ export type UpsertManyInput<Schema extends SchemaDef, Model extends GetModels<Sc
 
     /**
      * The fields to overwrite with the incoming values when a row with the same `by` fields already exists.
-     * Defaults to all fields given in `data` except the `by` fields. When no field is selected, existing rows
-     * are left untouched.
+     * Defaults to all fields given in `data` except the fields of the `by` constraint. When no field is
+     * selected, existing rows are left untouched.
      */
     update?: UpsertManyUpdateInput<Schema, Model>;
 };

@@ -6399,13 +6399,10 @@ components:
             type: object
             properties:
                 by:
-                    minItems: 1
-                    type: array
-                    items:
-                        type: string
-                        enum:
-                            - myId
-                            - email
+                    type: string
+                    enum:
+                        - myId
+                        - email
                 data:
                     $ref: "#/components/schemas/UserCreateDataArrayWithoutRelation"
                 update:
@@ -7558,13 +7555,10 @@ components:
             type: object
             properties:
                 by:
-                    minItems: 1
-                    type: array
-                    items:
-                        type: string
-                        enum:
-                            - id
-                            - userId
+                    type: string
+                    enum:
+                        - id
+                        - userId
                 data:
                     $ref: "#/components/schemas/ProfileCreateDataArrayWithoutRelation"
                 update:
@@ -9532,12 +9526,9 @@ components:
             type: object
             properties:
                 by:
-                    minItems: 1
-                    type: array
-                    items:
-                        type: string
-                        enum:
-                            - id
+                    type: string
+                    enum:
+                        - id
                 data:
                     $ref: "#/components/schemas/PostCreateDataArrayWithoutRelation"
                 update:
@@ -10769,12 +10760,9 @@ components:
             type: object
             properties:
                 by:
-                    minItems: 1
-                    type: array
-                    items:
-                        type: string
-                        enum:
-                            - id
+                    type: string
+                    enum:
+                        - id
                 data:
                     $ref: "#/components/schemas/CommentCreateDataArrayWithoutRelation"
                 update:
@@ -11702,13 +11690,10 @@ components:
             type: object
             properties:
                 by:
-                    minItems: 1
-                    type: array
-                    items:
-                        type: string
-                        enum:
-                            - id
-                            - postId
+                    type: string
+                    enum:
+                        - id
+                        - postId
                 data:
                     $ref: "#/components/schemas/SettingCreateDataArrayWithoutRelation"
                 update:

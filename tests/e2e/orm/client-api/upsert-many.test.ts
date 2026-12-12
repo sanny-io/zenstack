@@ -18,7 +18,7 @@ describe('Client upsertMany tests', () => {
         await client.user.create({ data: { email: 'b@test.com', name: 'Old Bob', age: 1 } });
 
         await client.user.upsertMany({
-            by: ['email'],
+            by: 'email',
             data: [
                 { email: 'a@test.com', name: 'Alice', age: 30 },
                 { email: 'b@test.com', name: 'Bob', age: 25 },
@@ -39,7 +39,7 @@ describe('Client upsertMany tests', () => {
         const existing = await client.user.create({ data: { email: 'a@test.com', name: 'Old', age: 1 } });
 
         await client.user.upsertMany({
-            by: ['email'],
+            by: 'email',
             data: [{ id: 'ignored-id', email: 'a@test.com', name: 'New', age: 2 }],
             update: { age: true, name: false },
         });
@@ -56,7 +56,7 @@ describe('Client upsertMany tests', () => {
         const existing = await client.user.create({ data: { email: 'a@test.com', name: 'Old', age: 1 } });
 
         await client.user.upsertMany({
-            by: ['email'],
+            by: 'email',
             data: [{ email: 'a@test.com', name: 'New' }],
         });
 
@@ -72,7 +72,7 @@ describe('Client upsertMany tests', () => {
         await client.user.create({ data: { email: 'a@test.com', name: 'Old' } });
 
         await client.user.upsertMany({
-            by: ['email'],
+            by: 'email',
             data: [
                 { email: 'a@test.com', name: 'New' },
                 { email: 'b@test.com', name: 'Bob' },
@@ -92,14 +92,14 @@ describe('Client upsertMany tests', () => {
         const existing = await client.user.create({ data: { email: 'a@test.com', name: 'Old' } });
         await new Promise((resolve) => setTimeout(resolve, 50));
 
-        await client.user.upsertMany({ by: ['email'], data: [{ email: 'a@test.com', name: 'New' }] });
+        await client.user.upsertMany({ by: 'email', data: [{ email: 'a@test.com', name: 'New' }] });
         const updated = await client.user.findUniqueOrThrow({ where: { email: 'a@test.com' } });
         expect(updated.updatedAt.getTime()).toBeGreaterThan(existing.updatedAt.getTime());
 
         // explicitly excluded
         await new Promise((resolve) => setTimeout(resolve, 50));
         await client.user.upsertMany({
-            by: ['email'],
+            by: 'email',
             data: [{ email: 'a@test.com', name: 'Newer' }],
             update: { name: true, updatedAt: false },
         });
@@ -112,7 +112,7 @@ describe('Client upsertMany tests', () => {
         await client.user.create({ data: { id: '1', email: 'a@test.com', name: 'Old' } });
 
         await client.user.upsertMany({
-            by: ['id'],
+            by: 'id',
             data: [
                 { id: '1', email: 'a@test.com', name: 'New' },
                 { id: '2', email: 'b@test.com', name: 'Bob' },
@@ -127,29 +127,29 @@ describe('Client upsertMany tests', () => {
     });
 
     it('does nothing with empty data', async () => {
-        await expect(client.user.upsertMany({ by: ['email'], data: [] })).resolves.toEqual({ count: 0 });
+        await expect(client.user.upsertMany({ by: 'email', data: [] })).resolves.toEqual({ count: 0 });
     });
 
     it('rejects invalid input', async () => {
         // not a unique field
         await expect(
-            client.user.upsertMany({ by: ['name'] as any, data: [{ email: 'a@test.com' }] }),
+            client.user.upsertMany({ by: 'name' as any, data: [{ email: 'a@test.com' }] }),
         ).toBeRejectedByValidation();
 
-        // empty conflict target
+        // field names aren't accepted as a list
         await expect(
-            client.user.upsertMany({ by: [] as any, data: [{ email: 'a@test.com' }] }),
+            client.user.upsertMany({ by: ['email'] as any, data: [{ email: 'a@test.com' }] }),
         ).toBeRejectedByValidation();
 
         // unknown update field
         await expect(
-            client.user.upsertMany({ by: ['email'], data: [{ email: 'a@test.com' }], update: { foo: true } as any }),
+            client.user.upsertMany({ by: 'email', data: [{ email: 'a@test.com' }], update: { foo: true } as any }),
         ).toBeRejectedByValidation();
 
         // relation fields aren't allowed
         await expect(
             client.user.upsertMany({
-                by: ['email'],
+                by: 'email',
                 data: [{ email: 'a@test.com', posts: { create: { title: 'Post' } } } as any],
             }),
         ).toBeRejectedByValidation();
@@ -173,9 +173,9 @@ model Item {
         try {
             await db.item.create({ data: { a: 'x', b: 'y', value: 1 } });
 
-            // fields of a compound constraint can be listed in any order
+            // a compound constraint is named after its fields
             await db.item.upsertMany({
-                by: ['b', 'a'],
+                by: 'a_b',
                 data: [
                     { a: 'x', b: 'y', value: 2 },
                     { a: 'x', b: 'z', value: 3 },
@@ -188,9 +188,9 @@ model Item {
                 { a: 'x', b: 'z', value: 3 },
             ]);
 
-            // a partial compound constraint isn't a valid conflict target
+            // a field of a compound constraint isn't a valid conflict target
             await expect(
-                db.item.upsertMany({ by: ['a'] as any, data: [{ a: 'x', b: 'y', value: 4 }] }),
+                db.item.upsertMany({ by: 'a' as any, data: [{ a: 'x', b: 'y', value: 4 }] }),
             ).toBeRejectedByValidation();
         } finally {
             await db.$disconnect();
@@ -214,7 +214,7 @@ model User {
             await db.user.create({ data: { email: 'a@test.com', name: 'Old' } });
 
             await db.user.upsertMany({
-                by: ['email'],
+                by: 'email',
                 data: [
                     { email: 'a@test.com', name: 'New' },
                     { email: 'b@test.com', name: 'Bob' },
@@ -257,7 +257,7 @@ model User {
             });
 
             await db.$setAuth({ id: 'u1' }).item.upsertMany({
-                by: ['id'],
+                by: 'id',
                 data: [
                     { id: 1, owner: 'u1', value: 10 },
                     { id: 2, owner: 'u2', value: 10 },

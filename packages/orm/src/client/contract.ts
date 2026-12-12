@@ -849,15 +849,16 @@ type CommonModelOperations<
      * @example
      * ```ts
      * await db.user.upsertMany({
-     *     // a unique constraint used to match existing rows
-     *     by: ['email'],
+     *     // the unique constraint used to match existing rows: a unique field, or the
+     *     // name of a compound constraint, e.g. `userId_spaceId` for `@@unique([userId, spaceId])`
+     *     by: 'email',
      *     // rows to insert
      *     data: [
      *         { email: 'a@test.com', name: 'Alice', age: 30 },
      *         { email: 'b@test.com', name: 'Bob', age: 25 },
      *     ],
      *     // fields to overwrite when a row already exists (defaults to all fields in
-     *     // `data` except the `by` fields)
+     *     // `data` except the fields of the `by` constraint)
      *     update: { name: true, age: true },
      * });
      * ```

@@ -2,7 +2,7 @@ import type { SchemaDef } from '@zenstackhq/schema';
 import { match } from 'ts-pattern';
 import { enumerate } from '@zenstackhq/common-helpers';
 import { createInvalidInputError, createRejectedByPolicyError, RejectedByPolicyReason } from '../../errors';
-import { getIdValues } from '../../query-utils';
+import { getIdValues, getUniqueFields } from '../../query-utils';
 import { BaseOperationHandler } from './base';
 
 export class CreateOperationHandler<Schema extends SchemaDef> extends BaseOperationHandler<Schema> {
@@ -108,12 +108,12 @@ export class CreateOperationHandler<Schema extends SchemaDef> extends BaseOperat
             return { count: 0 };
         }
 
-        const by: string[] = args.by;
-        for (const field of by) {
-            if (!this.getField(this.model, field)) {
-                throw createInvalidInputError(`Field "${field}" in "by" does not exist`, this.model);
-            }
+        // resolve the conflict target's fields from the unique constraint name
+        const constraint = getUniqueFields(this.schema, this.model).find((uf) => uf.name === args.by);
+        if (!constraint) {
+            throw createInvalidInputError(`"${args.by}" is not a unique constraint`, this.model);
         }
+        const by = 'def' in constraint ? [constraint.name] : Object.keys(constraint.defs);
 
         let update: string[];
         if (args.update) {

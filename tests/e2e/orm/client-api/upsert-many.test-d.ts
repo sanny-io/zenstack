@@ -7,29 +7,27 @@ declare const basic: ClientContract<typeof basicSchema>;
 declare const todo: ClientContract<typeof todoSchema>;
 
 describe('upsertMany typing', () => {
-    it('restricts "by" to unique constraints', () => {
-        expectTypeOf<UpsertManyConflictTarget<typeof basicSchema, 'User'>>().toEqualTypeOf<
-            readonly ['id'] | readonly ['email']
-        >();
+    it('restricts "by" to unique constraint names', () => {
+        expectTypeOf<UpsertManyConflictTarget<typeof basicSchema, 'User'>>().toEqualTypeOf<'id' | 'email'>();
 
-        // compound constraint fields in any order
+        // compound constraints are named after their fields
         expectTypeOf<UpsertManyConflictTarget<typeof todoSchema, 'SpaceUser'>>().toEqualTypeOf<
-            readonly ['id'] | readonly ['userId', 'spaceId'] | readonly ['spaceId', 'userId']
+            'id' | 'userId_spaceId'
         >();
 
-        basic.user.upsertMany({ by: ['email'], data: [{ email: 'a@test.com' }] });
-        basic.user.upsertMany({ by: ['id'], data: [{ email: 'a@test.com' }] });
+        basic.user.upsertMany({ by: 'email', data: [{ email: 'a@test.com' }] });
+        basic.user.upsertMany({ by: 'id', data: [{ email: 'a@test.com' }] });
         todo.spaceUser.upsertMany({
-            by: ['spaceId', 'userId'],
+            by: 'userId_spaceId',
             data: [{ spaceId: 's', userId: 'u', role: 'USER' }],
             update: { role: true },
         });
 
         // @ts-expect-error not a unique field
-        basic.user.upsertMany({ by: ['name'], data: [{ email: 'a@test.com' }] });
+        basic.user.upsertMany({ by: 'name', data: [{ email: 'a@test.com' }] });
 
-        // @ts-expect-error not a whole unique constraint
-        todo.spaceUser.upsertMany({ by: ['spaceId'], data: [{ spaceId: 's', userId: 'u', role: 'USER' }] });
+        // @ts-expect-error a field of a compound constraint isn't a constraint
+        todo.spaceUser.upsertMany({ by: 'spaceId', data: [{ spaceId: 's', userId: 'u', role: 'USER' }] });
 
         // @ts-expect-error "by" is required
         basic.user.upsertMany({ data: [{ email: 'a@test.com' }] });
@@ -37,7 +35,7 @@ describe('upsertMany typing', () => {
 
     it('types "data" and "update"', () => {
         basic.user.upsertMany({
-            by: ['email'],
+            by: 'email',
             data: [
                 { email: 'a@test.com', name: 'Alice', age: 30 },
                 { email: 'b@test.com', name: 'Bob', age: 25 },
@@ -46,26 +44,26 @@ describe('upsertMany typing', () => {
         });
 
         basic.user.upsertMany({
-            by: ['email'],
+            by: 'email',
             // @ts-expect-error wrong field type
             data: [{ email: 'a@test.com', age: 'thirty' }],
         });
 
         basic.user.upsertMany({
-            by: ['email'],
+            by: 'email',
             // @ts-expect-error missing required field
             data: [{ name: 'Alice' }],
         });
 
         basic.user.upsertMany({
-            by: ['email'],
+            by: 'email',
             data: [{ email: 'a@test.com' }],
             // @ts-expect-error relation fields can't be updated
             update: { posts: true },
         });
 
         basic.user.upsertMany({
-            by: ['email'],
+            by: 'email',
             data: [{ email: 'a@test.com' }],
             // @ts-expect-error unknown field
             update: { foo: true },
@@ -73,6 +71,6 @@ describe('upsertMany typing', () => {
     });
 
     it('returns a batch result', () => {
-        expectTypeOf(basic.user.upsertMany({ by: ['email'], data: [] })).resolves.toEqualTypeOf<{ count: number }>();
+        expectTypeOf(basic.user.upsertMany({ by: 'email', data: [] })).resolves.toEqualTypeOf<{ count: number }>();
     });
 });

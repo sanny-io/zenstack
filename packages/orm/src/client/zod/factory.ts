@@ -2036,34 +2036,13 @@ export class ZodSchemaFactory<
         model: Model,
         options?: CreateSchemaOptions,
     ): ZodType<UpsertManyArgs<Schema, Model, Options, ExtQueryArgs>> {
-        const uniqueConstraints = getUniqueFields(this.schema, model).map((uf) =>
-            'def' in uf ? [uf.name] : Object.keys(uf.defs),
-        );
-        const uniqueFieldNames = [...new Set(uniqueConstraints.flat())];
+        const constraintNames = getUniqueFields(this.schema, model).map((uf) => uf.name);
+        const bySchema = constraintNames.length > 0 ? z.enum(constraintNames as [string, ...string[]]) : z.never();
 
         const modelDef = requireModel(this.schema, model);
         const updatableFields = Object.values(modelDef.fields)
             .filter((f) => !f.relation && !f.computed && !f.isDiscriminator)
             .map((f) => f.name);
-
-        const bySchema =
-            uniqueFieldNames.length > 0
-                ? z
-                      .array(z.enum(uniqueFieldNames as [string, ...string[]]))
-                      .nonempty()
-                      .refine(
-                          (by) =>
-                              new Set(by).size === by.length &&
-                              uniqueConstraints.some(
-                                  (fields) => fields.length === by.length && fields.every((f) => by.includes(f)),
-                              ),
-                          {
-                              message: `"by" must list the fields of a unique constraint of model "${model}": ${uniqueConstraints
-                                  .map((fields) => `[${fields.join(', ')}]`)
-                                  .join(', ')}`,
-                          },
-                      )
-                : z.never();
 
         const baseSchema = z.strictObject({
             by: bySchema,
