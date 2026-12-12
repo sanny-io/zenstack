@@ -922,7 +922,7 @@ describe('applyMutation', () => {
                 'User',
                 'upsertMany',
                 {
-                    by: ['email'],
+                    by: 'email',
                     data: [
                         { email: 'b@test.com', name: 'Bobby', age: 20 },
                         { email: 'c@test.com', name: 'Cara', age: 30 },
@@ -960,7 +960,7 @@ describe('applyMutation', () => {
                 queryData,
                 'User',
                 'upsertMany',
-                { by: ['email'], data: [{ id: 'other', email: 'a@test.com', name: 'Alicia' }] },
+                { by: 'email', data: [{ id: 'other', email: 'a@test.com', name: 'Alicia' }] },
                 schema,
                 undefined,
             );
@@ -978,7 +978,7 @@ describe('applyMutation', () => {
                 queryData,
                 'User',
                 'upsertMany',
-                { by: ['email'], data: [{ email: 'a@test.com', name: 'Alicia' }], update: {} },
+                { by: 'email', data: [{ email: 'a@test.com', name: 'Alicia' }], update: {} },
                 schema,
                 undefined,
             );
@@ -996,7 +996,7 @@ describe('applyMutation', () => {
                 'User',
                 'upsertMany',
                 {
-                    by: ['email'],
+                    by: 'email',
                     data: [
                         { email: 'a@test.com', name: 'Alicia' },
                         { email: 'b@test.com', name: 'Bob' },
@@ -1009,6 +1009,64 @@ describe('applyMutation', () => {
             expect(result).toEqual({ id: '1', email: 'a@test.com', name: 'Alicia', $optimistic: true });
         });
 
+        it('matches by the fields of a compound constraint', async () => {
+            const compoundSchema = createSchema({
+                Member: {
+                    name: 'Member',
+                    fields: {
+                        id: createField('id', 'String'),
+                        userId: createField('userId', 'String'),
+                        spaceId: createField('spaceId', 'String'),
+                        role: createField('role', 'String'),
+                    },
+                    uniqueFields: {
+                        id: { type: 'String' },
+                        userId_spaceId: { userId: { type: 'String' }, spaceId: { type: 'String' } },
+                    },
+                    idFields: ['id'],
+                },
+            });
+
+            const queryData = [
+                { id: '1', userId: 'u1', spaceId: 's1', role: 'USER' },
+                { id: '2', userId: 'u1', spaceId: 's2', role: 'USER' },
+            ];
+
+            const result = await applyMutation(
+                'Member',
+                'findMany',
+                queryData,
+                'Member',
+                'upsertMany',
+                { by: 'userId_spaceId', data: [{ userId: 'u1', spaceId: 's2', role: 'ADMIN' }] },
+                compoundSchema,
+                undefined,
+            );
+
+            // only the row matching both fields is updated; the default update excludes both fields
+            expect(result).toEqual([
+                { id: '1', userId: 'u1', spaceId: 's1', role: 'USER' },
+                { id: '2', userId: 'u1', spaceId: 's2', role: 'ADMIN', $optimistic: true },
+            ]);
+        });
+
+        it('ignores unknown constraint names', async () => {
+            const queryData = [{ id: '1', email: 'a@test.com', name: 'Alice' }];
+
+            const result = await applyMutation(
+                'User',
+                'findMany',
+                queryData,
+                'User',
+                'upsertMany',
+                { by: 'name', data: [{ email: 'a@test.com', name: 'Alicia' }] },
+                schema,
+                undefined,
+            );
+
+            expect(result).toBeUndefined();
+        });
+
         it('ignores other models', async () => {
             const queryData = [{ id: '1', email: 'a@test.com', name: 'Alice' }];
 
@@ -1018,7 +1076,7 @@ describe('applyMutation', () => {
                 queryData,
                 'Post',
                 'upsertMany',
-                { by: ['email'], data: [{ email: 'a@test.com', name: 'Alicia' }] },
+                { by: 'email', data: [{ email: 'a@test.com', name: 'Alicia' }] },
                 schema,
                 undefined,
             );

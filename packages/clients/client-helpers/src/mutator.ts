@@ -105,7 +105,7 @@ async function doApplyMutation(
         },
 
         upsertMany: (model, args) => {
-            if (model === queryModel && Array.isArray(args?.by) && args?.data) {
+            if (model === queryModel && typeof args?.by === 'string' && args?.data) {
                 const r = upsertManyMutate(queryModel, resultData, args, schema, logging);
                 if (r) {
                     resultData = r;
@@ -389,7 +389,7 @@ function upsertMutate(
 function upsertManyMutate(
     queryModel: string,
     currentData: any,
-    args: { by: readonly string[]; data: any; update?: Record<string, boolean> },
+    args: { by: string; data: any; update?: Record<string, boolean> },
     schema: SchemaDef,
     logging: Logger | undefined,
 ) {
@@ -397,6 +397,13 @@ function upsertManyMutate(
     if (!modelFields) {
         return undefined;
     }
+
+    // resolve the fields of the unique constraint named by `by`
+    const constraint = schema.models[queryModel]?.uniqueFields[args.by];
+    if (!constraint) {
+        return undefined;
+    }
+    const byFields = typeof constraint.type === 'string' ? [args.by] : Object.keys(constraint);
 
     let updated = false;
     let resultData = currentData;
@@ -407,13 +414,13 @@ function upsertManyMutate(
         }
 
         // an existing entity is matched by the conflict target, which isn't necessarily the id
-        const matches = (x: any) => !!x && typeof x === 'object' && args.by.every((f) => x[f] === row[f]);
+        const matches = (x: any) => !!x && typeof x === 'object' && byFields.every((f) => x[f] === row[f]);
 
         // the same fields the ORM overwrites: the selected ones, or by default all given fields
         // except the conflict target
         const updateFields = args.update
             ? Object.keys(args.update).filter((f) => args.update![f] === true)
-            : Object.keys(row).filter((f) => !args.by.includes(f));
+            : Object.keys(row).filter((f) => !byFields.includes(f));
 
         const patch = (current: any) => {
             const fields = updateFields.filter((f) => f in row && modelFields[f] && !modelFields[f].relation);

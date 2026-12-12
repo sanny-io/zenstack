@@ -74,7 +74,7 @@ export type NestedWriteVisitorCallback = {
 
     upsertMany?: (
         model: string,
-        args: { by: readonly string[]; data: any; update?: Record<string, boolean> },
+        args: { by: string; data: any; update?: Record<string, boolean> },
         context: NestedWriteVisitorContext,
     ) => MaybePromise<boolean | object | void>;
 
