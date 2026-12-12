@@ -920,7 +920,7 @@ function createModelCrudHandler(
             const processedArgs = shouldApplyExtResult ? prepareArgsForExtResult(args, model, schema, plugins) : args;
 
             const handler = new FindOperationHandler<any>(client, model, inputValidator);
-            for await (const row of handler.stream(processedArgs, chunkSize)) {
+            for await (const row of handler.stream(processedArgs, chunkSize, options?.signal)) {
                 let result = resultProcessor.processResult(row, model, processedArgs);
                 if (result && shouldApplyExtResult) {
                     result = applyExtResult(result, model, args, schema, plugins);

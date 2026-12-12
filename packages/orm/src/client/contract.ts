@@ -354,6 +354,13 @@ export type StreamOptions = {
      * (e.g., PostgreSQL with a cursor). Defaults to 100.
      */
     chunkSize?: number;
+
+    /**
+     * Aborts the stream. Iteration then rejects with the signal's reason right away, also while
+     * waiting for a connection or for the next rows. A query already running in the database is
+     * not cancelled; its connection is released once it finishes.
+     */
+    signal?: AbortSignal;
 };
 
 /**

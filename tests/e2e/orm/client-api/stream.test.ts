@@ -1,5 +1,6 @@
 import type { ClientContract } from '@zenstackhq/orm';
 import { createPolicyTestClient, createTestClient } from '@zenstackhq/testtools';
+import { sql } from 'kysely';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
 import { schema } from '../schemas/basic';
 
@@ -218,6 +219,104 @@ describe('Client stream tests', () => {
             { id: 2, email: 'u2@test.com' },
             { id: 3, email: 'u3@test.com' },
         ]);
+    });
+});
+
+describe('Client stream abort tests', () => {
+    let db: any;
+
+    beforeEach(async () => {
+        db = await createTestClient(streamSchema);
+        for (let i = 1; i <= 5; i++) {
+            await db.user.create({ data: { id: i, email: `u${i}@test.com` } });
+        }
+    });
+
+    afterEach(async () => {
+        await db?.$disconnect();
+    });
+
+    // asserts that the promise rejects with the given reason well before `blockedMs`
+    async function expectPromptAbort(promise: Promise<unknown>, reason: unknown, blockedMs: number) {
+        const start = Date.now();
+        await expect(promise).rejects.toBe(reason);
+        expect(Date.now() - start).toBeLessThan(blockedMs / 2);
+    }
+
+    it('rejects right away with an already aborted signal', async () => {
+        const controller = new AbortController();
+        const reason = new Error('aborted');
+        controller.abort(reason);
+        await expect(collect(db.user.stream({}, { signal: controller.signal }))).rejects.toBe(reason);
+        await expect(db.user.count()).resolves.toBe(5);
+    });
+
+    it('rejects when aborted between chunks', async () => {
+        const controller = new AbortController();
+        const reason = new Error('aborted');
+        const seen: number[] = [];
+        await expect(
+            (async () => {
+                for await (const user of db.user.stream({ orderBy: { id: 'asc' } }, { signal: controller.signal })) {
+                    seen.push(user.id);
+                    controller.abort(reason);
+                }
+            })(),
+        ).rejects.toBe(reason);
+        expect(seen).toEqual([1]);
+        await expect(db.user.count()).resolves.toBe(5);
+    });
+
+    it('rejects right away when aborted during onKyselyQuery hooks', async () => {
+        const extDb = db.$use({
+            id: 'slow',
+            onKyselyQuery: async ({ query, proceed }: any) => {
+                await new Promise((resolve) => setTimeout(resolve, 1000));
+                return proceed(query);
+            },
+        });
+        const controller = new AbortController();
+        const reason = new Error('aborted');
+        setTimeout(() => controller.abort(reason), 50);
+        await expectPromptAbort(collect(extDb.user.stream({}, { signal: controller.signal })), reason, 1000);
+
+        // the connection is released once the hook has finished
+        await expect(db.user.count()).resolves.toBe(5);
+    });
+
+    it('rejects right away when aborted while waiting for a connection', async () => {
+        if (db.$schema.provider.type !== 'sqlite') {
+            // only sqlite has a single connection that blocks the second stream
+            return;
+        }
+
+        const first = db.user.stream({ orderBy: { id: 'asc' } });
+        await first.next();
+
+        const controller = new AbortController();
+        const reason = new Error('aborted');
+        setTimeout(() => controller.abort(reason), 50);
+        const second = collect(db.user.stream({}, { signal: controller.signal }));
+        await expectPromptAbort(second, reason, 1000);
+
+        await first.return();
+        // the connection acquired in the background for the aborted stream is released too
+        await expect(db.user.count()).resolves.toBe(5);
+    });
+
+    it('rejects right away when aborted while the database is producing a chunk', async () => {
+        if (db.$schema.provider.type !== 'postgresql') {
+            // sqlite streams synchronously; mysql isn't covered here
+            return;
+        }
+
+        const controller = new AbortController();
+        const reason = new Error('aborted');
+        setTimeout(() => controller.abort(reason), 50);
+        const stream = db.$qb.selectNoFrom(sql`pg_sleep(2)`.as('slept')).stream({ signal: controller.signal });
+        await expectPromptAbort(collect(stream), reason, 2000);
+
+        await expect(db.user.count()).resolves.toBe(5);
     });
 });
 

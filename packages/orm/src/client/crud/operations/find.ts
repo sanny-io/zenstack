@@ -41,7 +41,7 @@ export class FindOperationHandler<Schema extends SchemaDef> extends BaseOperatio
      * Streams the raw rows of a `findMany`-style query from the database driver, one row at a time.
      * Takes the same args as `findMany`. Rows are yielded before result processing.
      */
-    async *stream(args: unknown, chunkSize = DEFAULT_STREAM_CHUNK_SIZE): AsyncGenerator<unknown> {
+    async *stream(args: unknown, chunkSize = DEFAULT_STREAM_CHUNK_SIZE, signal?: AbortSignal): AsyncGenerator<unknown> {
         const normalizedArgs = this.normalizeArgs(args);
         const parsedArgs = this.inputValidator.validateFindArgs(this.model, normalizedArgs, 'findMany') as any;
 
@@ -54,8 +54,12 @@ export class FindOperationHandler<Schema extends SchemaDef> extends BaseOperatio
         const executor = this.client.$qb.getExecutor();
         const compiled = executor.compileQuery(query.toOperationNode(), createQueryId());
 
-        for await (const chunk of executor.stream(compiled, chunkSize)) {
-            yield* chunk.rows;
+        for await (const chunk of executor.stream(compiled, chunkSize, signal ? { signal } : undefined)) {
+            for (const row of chunk.rows) {
+                // a chunk can hold many rows; stop handing them out once aborted
+                signal?.throwIfAborted();
+                yield row;
+            }
         }
     }
 }
