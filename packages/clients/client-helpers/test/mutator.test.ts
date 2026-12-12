@@ -894,6 +894,139 @@ describe('applyMutation', () => {
         });
     });
 
+    describe('upsertMany mutations', () => {
+        const schema = createSchema({
+            User: {
+                name: 'User',
+                fields: {
+                    id: createField('id', 'String'),
+                    email: createField('email', 'String'),
+                    name: createField('name', 'String'),
+                    age: createField('age', 'Int', true),
+                },
+                uniqueFields: { id: { type: 'String' }, email: { type: 'String' } },
+                idFields: ['id'],
+            },
+        });
+
+        it('updates rows matched by the conflict target and creates the others', async () => {
+            const queryData = [
+                { id: '1', email: 'a@test.com', name: 'Alice', age: 1 },
+                { id: '2', email: 'b@test.com', name: 'Bob', age: 2 },
+            ];
+
+            const result = await applyMutation(
+                'User',
+                'findMany',
+                queryData,
+                'User',
+                'upsertMany',
+                {
+                    by: ['email'],
+                    data: [
+                        { email: 'b@test.com', name: 'Bobby', age: 20 },
+                        { email: 'c@test.com', name: 'Cara', age: 30 },
+                    ],
+                    update: { name: true },
+                },
+                schema,
+                undefined,
+            );
+
+            expect(result).toHaveLength(3);
+            // untouched
+            expect(result.find((u: any) => u.email === 'a@test.com')).toEqual(queryData[0]);
+            // only the selected field is overwritten
+            expect(result.find((u: any) => u.email === 'b@test.com')).toMatchObject({
+                id: '2',
+                name: 'Bobby',
+                age: 2,
+                $optimistic: true,
+            });
+            // created
+            expect(result.find((u: any) => u.email === 'c@test.com')).toMatchObject({
+                name: 'Cara',
+                age: 30,
+                $optimistic: true,
+            });
+        });
+
+        it('defaults to updating all given fields except the conflict target', async () => {
+            const queryData = [{ id: '1', email: 'a@test.com', name: 'Alice', age: 1 }];
+
+            const result = await applyMutation(
+                'User',
+                'findMany',
+                queryData,
+                'User',
+                'upsertMany',
+                { by: ['email'], data: [{ id: 'other', email: 'a@test.com', name: 'Alicia' }] },
+                schema,
+                undefined,
+            );
+
+            // "id" is given in data, so it's part of the default update
+            expect(result).toEqual([{ id: 'other', email: 'a@test.com', name: 'Alicia', age: 1, $optimistic: true }]);
+        });
+
+        it('leaves matched rows untouched when no field is selected', async () => {
+            const queryData = [{ id: '1', email: 'a@test.com', name: 'Alice' }];
+
+            const result = await applyMutation(
+                'User',
+                'findMany',
+                queryData,
+                'User',
+                'upsertMany',
+                { by: ['email'], data: [{ email: 'a@test.com', name: 'Alicia' }], update: {} },
+                schema,
+                undefined,
+            );
+
+            expect(result).toBeUndefined();
+        });
+
+        it('updates a matching single object but does not create', async () => {
+            const queryData = { id: '1', email: 'a@test.com', name: 'Alice' };
+
+            const result = await applyMutation(
+                'User',
+                'findUnique',
+                queryData,
+                'User',
+                'upsertMany',
+                {
+                    by: ['email'],
+                    data: [
+                        { email: 'a@test.com', name: 'Alicia' },
+                        { email: 'b@test.com', name: 'Bob' },
+                    ],
+                },
+                schema,
+                undefined,
+            );
+
+            expect(result).toEqual({ id: '1', email: 'a@test.com', name: 'Alicia', $optimistic: true });
+        });
+
+        it('ignores other models', async () => {
+            const queryData = [{ id: '1', email: 'a@test.com', name: 'Alice' }];
+
+            const result = await applyMutation(
+                'User',
+                'findMany',
+                queryData,
+                'Post',
+                'upsertMany',
+                { by: ['email'], data: [{ email: 'a@test.com', name: 'Alicia' }] },
+                schema,
+                undefined,
+            );
+
+            expect(result).toBeUndefined();
+        });
+    });
+
     describe('delete mutations', () => {
         it('deletes matching single object', async () => {
             const schema = createSchema({
