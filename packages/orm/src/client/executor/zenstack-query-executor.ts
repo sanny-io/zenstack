@@ -73,6 +73,9 @@ type CallAfterMutationHooksArgs = {
 
 const DEFAULT_MAX_SLOW_RECORDS = 100;
 
+// marks an aborted wait in `ZenStackQueryExecutor.stream`
+const ABORTED = Symbol('aborted');
+
 /**
  * The connection provider of the client passed to `onKyselyQuery` hooks. It makes that client run
  * its queries on the connection the hooked query is already holding.
@@ -330,6 +333,11 @@ export class ZenStackQueryExecutor extends DefaultQueryExecutor {
      * during hook execution are always empty, so hooks can't post-process streamed rows.
      *
      * The connection is held until the stream is fully consumed, returned early, or fails.
+     *
+     * Aborting `options.signal` rejects the caller right away, also while it's waiting for a connection,
+     * for hooks, or for the next chunk. Work still running on the connection at that point (an in-flight
+     * chunk or hook) can't be interrupted, so the connection is released in the background once it
+     * settles, as Kysely's default implementation does.
      */
     override async *stream<R>(
         compiledQuery: CompiledQuery,
@@ -346,20 +354,52 @@ export class ZenStackQueryExecutor extends DefaultQueryExecutor {
         // if the query is a raw query, we need to carry over the parameters
         const queryParams = (compiledQuery as any).$raw ? compiledQuery.parameters : undefined;
 
-        const { connection, release } = await this.acquireConnection();
+        // settles when the signal aborts; never rejects
+        let onAbort: (() => void) | undefined;
+        const aborted = signal
+            ? new Promise<typeof ABORTED>((resolve) => {
+                  onAbort = () => resolve(ABORTED);
+                  signal.addEventListener('abort', onAbort, { once: true });
+              })
+            : undefined;
+
+        // work that was still running on (or acquiring) the connection when the signal aborted
+        let abandoned: Promise<unknown> | undefined;
+
+        // waits for the promise, or throws the abort reason as soon as the signal aborts
+        const untilAborted = async <T>(promise: Promise<T>): Promise<T> => {
+            if (!aborted) {
+                return promise;
+            }
+            const result = await Promise.race([promise, aborted]);
+            if (result === ABORTED) {
+                abandoned = promise;
+                throw signal!.reason;
+            }
+            return result as T;
+        };
+
+        const acquiring = this.acquireConnection(options);
+        let held: { connection: DatabaseConnection; release: () => void } | undefined;
+        let iterator: AsyncIterableIterator<QueryResult<R>> | undefined;
         let finalCompiledQuery: CompiledQuery | undefined;
         try {
+            held = await untilAborted(acquiring);
+            const { connection } = held;
+
             // run `onKyselyQuery` hooks to get the final query node to stream
             const capturedQueries: RootOperationNode[] = [];
-            const hookResult = await this.proceedQueryWithKyselyInterceptors(
-                connection,
-                compiledQuery.query,
-                queryParams,
-                compiledQuery.queryId,
-                async (q) => {
-                    capturedQueries.push(q);
-                    return { rows: [] };
-                },
+            const hookResult = await untilAborted(
+                this.proceedQueryWithKyselyInterceptors(
+                    connection,
+                    compiledQuery.query,
+                    queryParams,
+                    compiledQuery.queryId,
+                    async (q) => {
+                        capturedQueries.push(q);
+                        return { rows: [] };
+                    },
+                ),
             );
 
             if (capturedQueries.length === 0) {
@@ -383,9 +423,16 @@ export class ZenStackQueryExecutor extends DefaultQueryExecutor {
                 finalCompiledQuery = { ...finalCompiledQuery, parameters: queryParams };
             }
 
-            for await (const chunk of connection.streamQuery<R>(finalCompiledQuery, chunkSize, options)) {
+            signal?.throwIfAborted();
+            iterator = connection.streamQuery<R>(finalCompiledQuery, chunkSize, options);
+            while (true) {
+                const next = await untilAborted(iterator.next());
+                if (next.done) {
+                    break;
+                }
+                yield next.value;
+                // the signal may have aborted while the consumer was handling the chunk
                 signal?.throwIfAborted();
-                yield chunk;
             }
         } catch (err) {
             if (err instanceof ORMError || (signal?.aborted && err === signal.reason)) {
@@ -394,21 +441,46 @@ export class ZenStackQueryExecutor extends DefaultQueryExecutor {
             const failedQuery = finalCompiledQuery ?? compiledQuery;
             throw createDBQueryError(`Failed to stream query: ${err}`, err, failedQuery.sql, failedQuery.parameters);
         } finally {
-            release();
+            if (onAbort) {
+                signal!.removeEventListener('abort', onAbort);
+            }
+
+            const cleanup = async () => {
+                const ignore = () => {};
+                // the connection can only be released once nothing is running on it anymore
+                await abandoned?.catch(ignore);
+                const connection = held ?? (await acquiring.catch(() => undefined));
+                try {
+                    await iterator?.return?.();
+                } catch {
+                    // the stream failed or is already closed
+                } finally {
+                    connection?.release();
+                }
+            };
+
+            if (abandoned) {
+                // don't keep the aborted caller waiting
+                void cleanup().catch((err) => console.error(`Failed to clean up an aborted stream: ${err}`));
+            } else {
+                await cleanup();
+            }
         }
     }
 
     /**
      * Acquires a connection that's held until the returned `release` function is called.
      */
-    private acquireConnection(): Promise<{ connection: DatabaseConnection; release: () => void }> {
+    private acquireConnection(
+        options?: AbortableOperationOptions,
+    ): Promise<{ connection: DatabaseConnection; release: () => void }> {
         return new Promise((resolve, reject) => {
             let release!: () => void;
             const released = new Promise<void>((r) => (release = r));
             this.provideConnection(async (connection) => {
                 resolve({ connection, release });
                 await released;
-            }).catch(reject);
+            }, options).catch(reject);
         });
     }
 
